@@ -1,0 +1,292 @@
+openapi: 3.0.3
+info:
+  title: Business OS Backend API
+  description: Production-grade enterprise REST API for Business OS with strict multi-tenancy, capability RBAC, live spreadsheet bridge, and sandboxed AI orchestrator.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+
+components:
+  securitySchemes:
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: auth_session
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    StandardError:
+      type: object
+      required:
+        - success
+        - error
+        - message
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+          enum:
+            - AUTHENTICATION_REQUIRED
+            - FORBIDDEN
+            - TENANT_ACCESS_DENIED
+            - RESOURCE_NOT_FOUND
+            - VALIDATION_ERROR
+            - CONFLICT
+            - BUSINESS_RULE_VIOLATION
+            - RATE_LIMITED
+            - INTERNAL_ERROR
+          example: FORBIDDEN
+        message:
+          type: string
+          example: Access forbidden - Insufficient permissions.
+        details:
+          type: object
+          nullable: true
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        isActive:
+          type: boolean
+
+    Organization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        currency:
+          type: string
+        timezone:
+          type: string
+
+    Employee:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        employeeCode:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        hireDate:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [ACTIVE, ON_LEAVE, TERMINATED, PROBATION]
+
+    Deal:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, WON, LOST, ABANDONED]
+
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceNumber:
+          type: string
+        subtotal:
+          type: number
+        taxAmount:
+          type: number
+        totalAmount:
+          type: number
+        status:
+          type: string
+          enum: [DRAFT, SENT, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED]
+
+security:
+  - CookieAuth: []
+  - BearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user & issue session token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Login successful
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Rate limited
+
+  /auth/register:
+    post:
+      summary: Register new tenant organization & owner user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, organizationName]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                organizationName: { type: string }
+      responses:
+        '201':
+          description: Account and organization created
+        '409':
+          description: Email already registered
+
+  /auth/logout:
+    post:
+      summary: Invalidate session and revoke token in Redis blacklist
+      responses:
+        '200':
+          description: Logged out successfully
+
+  /auth/me:
+    get:
+      summary: Get active user, organization, and capability permissions
+      responses:
+        '200':
+          description: User and active organization profile
+        '401':
+          description: Unauthenticated
+
+  /employees:
+    get:
+      summary: List organization employees (Requires employee.read)
+      responses:
+        '200':
+          description: Employee list
+    post:
+      summary: Create new employee (Requires employee.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [employeeCode, firstName, lastName, email]
+              properties:
+                employeeCode: { type: string }
+                firstName: { type: string }
+                lastName: { type: string }
+                email: { type: string, format: email }
+                departmentId: { type: string, format: uuid }
+                status: { type: string, enum: [ACTIVE, ON_LEAVE, TERMINATED, PROBATION] }
+      responses:
+        '201':
+          description: Employee created atomically
+
+  /crm/deals:
+    get:
+      summary: List CRM deals and pipeline stages (Requires crm.read)
+      responses:
+        '200':
+          description: Pipeline and deal flow
+    post:
+      summary: Create deal (Requires crm.write)
+      responses:
+        '201':
+          description: Deal created
+
+  /finance/invoices:
+    get:
+      summary: List invoices (Requires finance.read)
+      responses:
+        '200':
+          description: Invoices with settlement status
+    post:
+      summary: Create multi-line invoice with automated tax calculation (Requires finance.write)
+      responses:
+        '201':
+          description: Invoice created
+
+  /workbooks/{id}/write-back:
+    post:
+      summary: Execute controlled spreadsheet cell write-back to PostgreSQL (Requires workbook.edit)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetId, cellKey, newValue]
+              properties:
+                sheetId: { type: string, format: uuid }
+                cellKey: { type: string, example: "B2" }
+                newValue: { type: string }
+      responses:
+        '200':
+          description: Write-back succeeded with audit & domain event logged
+        '400':
+          description: Validation or mapping error
+
+  /ai/chat:
+    post:
+      summary: Query sandboxed AI tool orchestrator (Requires ai.use)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string }
+      responses:
+        '200':
+          description: AI response with tool metadata

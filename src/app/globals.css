@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* body {
+  @apply bg-warm font-mono text-ink antialiased overflow-x-hidden;
+} */
+
+/* ---- Landing page ---- */
+.sheet-grid {
+  background-color: #FAFAF8;
+  background-image:
+    linear-gradient(to right, #E7E5E0 1px, transparent 1px),
+    linear-gradient(to bottom, #E7E5E0 1px, transparent 1px);
+  background-size: 116px 52px;
+  background-position: 44px 0;
+}
+.blue-grid {
+  background-color: #3B5BFF;
+  background-image:
+    linear-gradient(to right, rgba(255,255,255,.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,.14) 1px, transparent 1px);
+  background-size: 116px 52px;
+  background-position: 44px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin-slow, .animate-blink { animation: none; }
+}

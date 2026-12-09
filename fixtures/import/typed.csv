@@ -1,0 +1,4 @@
+Product ID,Quantity,Price,Formula
+00123,5,19.99,=B2*C2
+00456,10,50.00,=B3*C3
+0789,2,100.00,=B4*C4

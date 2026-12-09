@@ -1,0 +1,462 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x", "debian-openssl-3.0.x", "windows"]
+  output        = "../src/lib/db/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// UNIVER PERSISTENCE LABORATORY SCHEMA (HYBRID ARCHITECTURE)
+// ============================================================================
+
+model Workbook {
+  id             String             @id @default(uuid()) @db.Uuid
+  unitId         String             @unique @map("unit_id")
+  name           String
+  description    String?
+  sheetOrder     Json               @map("sheet_order")
+  styles         Json               @default("{}")
+  appVersion     String             @default("0.2.15") @map("app_version")
+  locale         String             @default("enUS")
+  currentVersion Int                @default(1) @map("current_version")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  worksheets     Worksheet[]
+  snapshots      WorkbookSnapshot[]
+  operations     WorkbookOperation[]
+  versions       WorkbookVersion[]
+  workspaces     WorkspaceWorkbook[]
+  userWorkbookAssignments UserWorkbookAssignment[]
+  sourceConnections SpreadsheetConnection[] @relation("SourceWorkbook")
+  targetConnections SpreadsheetConnection[] @relation("TargetWorkbook")
+  comments       WorkbookCellComment[]
+  notes          CellNote[]
+
+  @@map("workbooks")
+}
+
+model Worksheet {
+  id          String   @id @default(uuid()) @db.Uuid
+  workbookId  String   @map("workbook_id") @db.Uuid
+  sheetId     String   @map("sheet_id")
+  name        String
+  position    Int      @default(1)
+  rowCount    Int      @default(1000) @map("row_count")
+  columnCount Int      @default(20) @map("column_count")
+  hidden      Int      @default(0)
+  tabColor    String?  @map("tab_color")
+  freeze      Json?
+  rowData     Json?    @map("row_data")
+  columnData  Json?    @map("column_data")
+  mergeData   Json?    @map("merge_data")
+  cellData    Json?    @map("cell_data")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workbook    Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+
+  @@unique([workbookId, sheetId])
+  @@index([workbookId])
+  @@map("worksheets")
+}
+
+model WorkbookSnapshot {
+  id            String            @id @default(uuid()) @db.Uuid
+  workbookId    String            @map("workbook_id") @db.Uuid
+  versionNumber Int               @map("version_number")
+  snapshotData  Json              @map("snapshot_data")
+  sizeBytes     Int               @map("size_bytes")
+  checksum      String
+  description   String?
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  workbook      Workbook          @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  versions      WorkbookVersion[]
+
+  @@unique([workbookId, versionNumber])
+  @@index([workbookId])
+  @@map("workbook_snapshots")
+}
+
+model WorkbookOperation {
+  id               String   @id @default(uuid()) @db.Uuid
+  workbookId       String   @map("workbook_id") @db.Uuid
+  sequenceNumber   Int      @map("sequence_number")
+  commandId        String   @map("command_id")
+  operationType    String   @map("operation_type")
+  payload          Json
+  baseVersion      Int      @map("base_version")
+  resultingVersion Int      @map("resulting_version")
+  actor            String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  workbook         Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+
+  @@unique([workbookId, sequenceNumber])
+  @@index([workbookId, sequenceNumber])
+  @@map("workbook_operations")
+}
+
+model WorkbookVersion {
+  id               String            @id @default(uuid()) @db.Uuid
+  workbookId       String            @map("workbook_id") @db.Uuid
+  versionNumber    Int               @map("version_number")
+  snapshotId       String?           @map("snapshot_id") @db.Uuid
+  baseOperationSeq Int?              @map("base_operation_seq")
+  endOperationSeq  Int?              @map("end_operation_seq")
+  changeSummary    String?           @map("change_summary")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  workbook         Workbook          @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  snapshot         WorkbookSnapshot? @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
+
+  @@unique([workbookId, versionNumber])
+  @@index([workbookId])
+  @@map("workbook_versions")
+}
+
+model WorkbookCellComment {
+  id          String    @id @default(uuid()) @db.Uuid
+  workbookId  String    @map("workbook_id") @db.Uuid
+  sheetId     String    @map("sheet_id")
+  row         Int
+  column      Int
+  cellRef     String    @map("cell_ref")
+  content     String
+  authorId    String    @map("author_id") @db.Uuid
+  authorName  String    @map("author_name")
+  authorRole  String?   @map("author_role")
+  resolved    Boolean   @default(false)
+  resolvedAt  DateTime? @map("resolved_at")
+  resolvedBy  String?   @map("resolved_by")
+  parentId    String?   @map("parent_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  workbook    Workbook  @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent      WorkbookCellComment?  @relation("ThreadReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     WorkbookCellComment[] @relation("ThreadReplies")
+
+  @@index([workbookId, sheetId])
+  @@index([workbookId, row, column])
+  @@map("workbook_cell_comments")
+}
+
+// ============================================================================
+// CELL NOTES (Static plain-text annotations — separate from threaded Comments)
+// Notes: no replies, no @mentions, no resolution. Hover to view.
+// ============================================================================
+
+model CellNote {
+  id         String   @id @default(uuid()) @db.Uuid
+  workbookId String   @map("workbook_id") @db.Uuid
+  sheetId    String   @map("sheet_id")
+  row        Int
+  col        Int
+  cellRef    String   @map("cell_ref")
+  content    String
+  createdBy  String   @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  workbook Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+
+  @@unique([workbookId, sheetId, row, col])
+  @@index([workbookId, sheetId])
+  @@map("cell_notes")
+}
+
+// ============================================================================
+// ACCESS CONTROL SYSTEM SCHEMA
+// ============================================================================
+
+enum UserSystemRole {
+  ADMIN
+  EMPLOYEE
+
+  @@map("user_system_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("user_status")
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("role_status")
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@map("workspace_status")
+}
+
+enum AccessLevel {
+  VIEW
+  EDIT
+  HIDDEN
+
+  @@map("access_level")
+}
+
+enum PermissionDimension {
+  COLUMN
+  ROW
+  CELL
+
+  @@map("permission_dimension")
+}
+
+model User {
+  id                 String         @id @default(uuid()) @db.Uuid
+  employeeId         String?        @unique @map("employee_id")
+  name               String
+  username           String         @unique
+  passwordHash       String         @map("password_hash")
+  systemRole         UserSystemRole @default(EMPLOYEE) @map("system_role")
+  status             UserStatus     @default(ACTIVE)
+  mustChangePassword Boolean        @default(true) @map("must_change_password")
+  tokenVersion       Int            @default(1) @map("token_version")
+  lastLoginAt        DateTime?      @map("last_login_at")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  userRoles          UserRole[]
+  userWorkbookAssignments UserWorkbookAssignment[]
+  auditLogsAsActor   AuditLog[]     @relation("AuditActor")
+  createdConnections SpreadsheetConnection[] @relation("CreatedConnections")
+  cellComments       WorkbookCellComment[]
+  cellNotes          CellNote[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  status      WorkspaceStatus @default(ACTIVE)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  workbooks   WorkspaceWorkbook[]
+  memberships WorkspaceMembership[]
+  userWorkbookAssignments UserWorkbookAssignment[]
+
+  @@map("workspaces")
+}
+
+model UserWorkbookAssignment {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @map("user_id") @db.Uuid
+  workspaceId         String   @map("workspace_id") @db.Uuid
+  workbookId          String   @map("workbook_id") @db.Uuid
+  allowedWorksheetIds String[] @default([]) @map("allowed_worksheet_ids")
+  assignedAt          DateTime @default(now()) @map("assigned_at")
+  assignedBy          String?  @map("assigned_by") @db.Uuid
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workbook  Workbook  @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId, workbookId])
+  @@index([userId])
+  @@index([workspaceId])
+  @@index([workbookId])
+  @@index([userId, workspaceId])
+  @@map("user_workbook_assignments")
+}
+
+model WorkspaceWorkbook {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  workbookId  String    @map("workbook_id") @db.Uuid
+  displayName String?   @map("display_name")
+  position    Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workbook  Workbook  @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, workbookId])
+  @@index([workspaceId])
+  @@index([workbookId])
+  @@map("workspace_workbooks")
+}
+
+model Role {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @unique
+  description String?
+  status      RoleStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  userRoles            UserRole[]
+  workspaceMemberships WorkspaceMembership[]
+  permissionPolicies   PermissionPolicy[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at")
+  assignedBy String?  @map("assigned_by") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model WorkspaceMembership {
+  id          String   @id @default(uuid()) @db.Uuid
+  roleId      String   @map("role_id") @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  grantedAt   DateTime @default(now()) @map("granted_at")
+
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, workspaceId])
+  @@index([roleId])
+  @@index([workspaceId])
+  @@map("workspace_memberships")
+}
+
+model PermissionPolicy {
+  id            String      @id @default(uuid()) @db.Uuid
+  roleId        String      @map("role_id") @db.Uuid
+  workspaceId   String      @map("workspace_id") @db.Uuid
+  workbookId    String?     @map("workbook_id") @db.Uuid
+  worksheetId   String?     @map("worksheet_id") @db.Uuid
+  defaultAccess AccessLevel @default(HIDDEN) @map("default_access")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  role  Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  rules PermissionRule[]
+
+  @@unique([roleId, workspaceId, workbookId, worksheetId])
+  @@index([roleId])
+  @@index([workspaceId])
+  @@index([roleId, workspaceId])
+  @@map("permission_policies")
+}
+
+model PermissionRule {
+  id           String              @id @default(uuid()) @db.Uuid
+  policyId     String              @map("policy_id") @db.Uuid
+  dimension    PermissionDimension
+  targetStart  Int                 @map("target_start")
+  targetEnd    Int                 @map("target_end")
+  targetColumn String?             @map("target_column")
+  access       AccessLevel
+  notes        String?
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  policy PermissionPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@index([policyId])
+  @@map("permission_rules")
+}
+
+model AuditLog {
+  id                String   @id @default(uuid()) @db.Uuid
+  actorId           String?  @map("actor_id") @db.Uuid
+  actorName         String   @map("actor_name")
+  action            String
+  targetType        String   @map("target_type")
+  targetId          String?  @map("target_id")
+  targetDescription String?  @map("target_description")
+  metadata          Json?
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// SPREADSHEET DATA CONNECTIONS & RELATIONSHIPS
+// ============================================================================
+
+enum ConnectionType {
+  REFERENCE
+  LOOKUP
+  ONE_WAY_SYNC
+  TWO_WAY_SYNC
+
+  @@map("connection_type")
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  DISABLED
+  ERROR
+  BROKEN
+
+  @@map("connection_status")
+}
+
+model SpreadsheetConnection {
+  id                 String           @id @default(uuid()) @db.Uuid
+  name               String
+  description        String?
+  connectionType     ConnectionType   @default(LOOKUP) @map("connection_type")
+  status             ConnectionStatus @default(ACTIVE)
+
+  sourceWorkspaceId  String?          @map("source_workspace_id") @db.Uuid
+  sourceWorkbookId   String           @map("source_workbook_id") @db.Uuid
+  sourceWorksheetId  String           @map("source_worksheet_id")
+  sourceColumnId     String           @map("source_column_id")
+  sourceColumnName   String?          @map("source_column_name")
+
+  targetWorkspaceId  String?          @map("target_workspace_id") @db.Uuid
+  targetWorkbookId   String           @map("target_workbook_id") @db.Uuid
+  targetWorksheetId  String           @map("target_worksheet_id")
+  targetColumnId     String           @map("target_column_id")
+  targetColumnName   String?          @map("target_column_name")
+
+  lookupConfig       Json?            @map("lookup_config")
+  syncDirection      String           @default("ONE_WAY") @map("sync_direction")
+  lastSyncAt         DateTime?        @map("last_sync_at")
+  errorMessage       String?          @map("error_message")
+
+  createdById        String?          @map("created_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  sourceWorkbook     Workbook         @relation("SourceWorkbook", fields: [sourceWorkbookId], references: [id], onDelete: Cascade)
+  targetWorkbook     Workbook         @relation("TargetWorkbook", fields: [targetWorkbookId], references: [id], onDelete: Cascade)
+  createdBy          User?            @relation("CreatedConnections", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([sourceWorkbookId, sourceWorksheetId])
+  @@index([targetWorkbookId, targetWorksheetId])
+  @@index([status])
+  @@map("spreadsheet_connections")
+}
+

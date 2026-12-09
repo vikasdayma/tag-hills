@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: Cellmate-buisness-os
+    env: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev && npx prisma generate && npm run build
+    startCommand: npx next start -H 0.0.0.0 -p ${PORT:-10000}
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: "--max-old-space-size=400 --expose-gc"
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD_HASH
+        value: "$2a$12$8dcG7DSM56eqykhIvLgKOuW0pox69aUaiZDYVB5QcmM6CDJHtLgs2"
