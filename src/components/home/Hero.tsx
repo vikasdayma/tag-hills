@@ -8,7 +8,18 @@ const tint: Record<string, string> = { "3-2": "bg-yellow", "0-1": "bg-tint-blue"
 export default function Hero() {
   return (
     <div className="relative flex max-h-[800px] flex-col overflow-hidden bg-warm">
-   
+      <header className="z-20 flex h-[52px] shrink-0 border-b border-line bg-white">
+        <div className="w-11 shrink-0 border-r border-line bg-warm" />
+        <div className="flex flex-1 items-center justify-between px-4 md:px-7">
+          <a href="#" className="flex items-center gap-2.5">
+            <span className="grid h-5 w-5 grid-cols-2 gap-0.5 rounded-md bg-brand p-0.5" aria-hidden><i className="bg-white" /><i className="bg-white/60" /><i className="bg-white/60" /><i className="bg-white" /></span>
+            <span className="text-lg font-semibold">Cellmate</span></a>
+          <nav className="flex items-center gap-4 text-xs text-subtle md:gap-7">
+            <a href="#features" className="hidden hover:text-ink sm:block">Features</a><a href="#stack" className="hidden hover:text-ink sm:block">Stack</a>
+            <a href={links.github} className="hover:text-ink">GitHub</a>
+            <a href={links.demo} className="rounded-md border border-line bg-tint-blue px-2.5 py-1 text-brand hover:underline">Demo</a></nav>
+        </div>
+      </header>
       <div className="z-20 hidden h-8 shrink-0 border-b border-line bg-warm md:flex" aria-hidden>
         <div className="w-11 shrink-0 border-r border-line" />
         {"ABCDEFGHIJKL".split("").map((l) => <div key={l} className="flex w-[116px] shrink-0 items-center justify-center border-r border-line text-xs text-subtle">{l}</div>)}
